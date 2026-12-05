@@ -60,9 +60,10 @@ function monthIdx(e) { const d = H().pd(e.date); if (!d) return -1; return fy ? 
 function monthNames() { const M = H().MONTHS; return fy ? M.slice(3).concat(M.slice(0, 3)) : M; }
 
 function sumUp(list, ct) {
-  const s = { billed: 0, recv: 0, bal: 0, n: 0, ns: 0, nsN: 0, rf: 0, rfN: 0, nc: 0, ncN: 0, oc: 0, ocN: 0, missing: 0 };
+  const s = { billed: 0, recv: 0, bal: 0, n: 0, ns: 0, nsN: 0, rf: 0, rfN: 0, nc: 0, ncN: 0, oc: 0, ocN: 0, missing: 0, disc: 0 };
   list.forEach(e => {
-    const a = num(e.amount); if (!a) { s.missing++; return; }
+    if (!num(e.amount)) { s.missing++; return; }
+    const a = H().netOf(e); s.disc += num(e.amount) - a;
     s.n++; s.billed += a; s.recv += H().receivedOf(e); s.bal += H().balanceOf(e);
     if (isNew(e)) { s.ns += a; s.nsN++; } else { s.rf += a; s.rfN++; }
     if (ct[e.id] === 'new') { s.nc += a; s.ncN++; } else { s.oc += a; s.ocN++; }
@@ -101,7 +102,7 @@ function render(el) {
   const s = sumUp(inY, ct);
   const pendAll = all.reduce((t, e) => t + f.balanceOf(e), 0);
   const M = monthNames(); const byM = M.map(() => ({ ns: 0, rf: 0 }));
-  inY.forEach(e => { const i = monthIdx(e); const a = num(e.amount); if (i < 0 || !a) return; if (isNew(e)) byM[i].ns += a; else byM[i].rf += a; });
+  inY.forEach(e => { const i = monthIdx(e); const a = num(e.amount) ? H().netOf(e) : 0; if (i < 0 || !a) return; if (isNew(e)) byM[i].ns += a; else byM[i].rf += a; });
   const t = f.today(); const curM = periodOf({ date: f.iso(t) }) === yearSel ? (fy ? (t.getMonth() + 9) % 12 : t.getMonth()) : -1;
   const max = Math.max(1, s.ns, s.rf, s.nc, s.oc);
   const bar = (v, c) => `<div class="pyb"><i style="width:${Math.round(v / max * 100)}%;background:${c}"></i></div>`;
@@ -113,7 +114,7 @@ function render(el) {
     <div class="seg" id="pyFy"><button type="button" data-v="0" class="${fy ? '' : 'on'}">Jan–Dec</button><button type="button" data-v="1" class="${fy ? 'on' : ''}">Apr–Mar (FY)</button></div>
     <button class="btn btn-sm btn-ghost" id="pyCsv" style="margin-left:auto">${f.ic('down', 15)}Export</button></div>
   <div class="stats">
-    ${stat('Total billed', f.money(s.billed), s.n + ' bill' + (s.n === 1 ? '' : 's') + ' in ' + periodLabel(yearSel), ['#EAF2FF', '#175CD3'], 'rupee')}
+    ${stat('Total billed', f.money(s.billed), s.n + ' bill' + (s.n === 1 ? '' : 's') + (s.disc ? ' · ' + f.money(s.disc) + ' discount given' : ' in ' + periodLabel(yearSel)), ['#EAF2FF', '#175CD3'], 'rupee')}
     ${stat('Received', f.money(s.recv), 'Money in hand', ['#E7F6EE', '#067647'], 'check')}
     ${stat('Pending', f.money(s.bal), pendAll !== s.bal ? 'All years: ' + f.money(pendAll) : 'To collect', ['#FEF4E6', '#B54708'], 'clock', 'pending')}
     ${stat('Amount missing', s.missing, s.missing ? 'Entries without amount — tap to fill' : 'All entries have amount', ['#F1F3F6', '#667085'], 'edit', 'missing')}
@@ -157,18 +158,18 @@ function render(el) {
 const esc = s => H().esc(s);
 function stat(l, n, h, c, icn, key) { const f = H(); return `<div class="card stat" ${key ? `data-pst="${key}" style="cursor:pointer"` : 'style="cursor:default"'}><div class="lbl"><i style="background:${c[0]};color:${c[1]}">${f.ic(icn, 15, 2.2)}</i>${esc(l)}</div><div class="num">${n}</div><div class="hint">${esc(h)}</div></div>`; }
 function rowHTML(e, ct) {
-  const f = H(); const a = num(e.amount); const bal = f.balanceOf(e);
+  const f = H(); const a = num(e.amount) ? f.netOf(e) : 0; const bal = f.balanceOf(e); const dsc = num(e.amount) - a;
   const tags = `<span class="pytag ${isNew(e) ? 'ns' : 'rf'}">${isNew(e) ? 'New sale' : 'Refilling'}</span><span class="pytag ${ct[e.id] === 'new' ? 'nc' : 'oc'}">${ct[e.id] === 'new' ? 'New customer' : 'Old customer'}</span>`;
   return `<div class="row pyrow" data-pyrow="${esc(e.id)}">
     <div class="avatar" style="background:${a ? '#E7F6EE' : '#F1F3F6'};color:${a ? '#067647' : '#667085'}">${esc(f.initials(e.shop))}</div>
     <div class="mid"><div class="name">${esc(e.shop || 'Untitled')}</div><div class="meta">${f.fmt(e.date)}${e.billNo ? ' · Bill ' + esc(e.billNo) : ''}</div><div class="pytags">${tags}</div></div>
-    <div class="end"><div class="amt">${a ? f.money(a) : '<span style="color:var(--ink3);font-size:13px">No amount</span>'}</div>${a ? (bal ? `<span class="pill s-soon">Due ${f.money(bal)}</span>` : `<span class="pill s-active">Paid</span>`) : ''}</div></div>`;
+    <div class="end"><div class="amt">${dsc > 0 && a ? `<s style="color:var(--ink3);font-size:12px;font-weight:700;margin-right:4px">${f.money(num(e.amount))}</s>` : ''}${num(e.amount) ? f.money(a) : '<span style="color:var(--ink3);font-size:13px">No amount</span>'}</div>${num(e.amount) ? (bal ? `<span class="pill s-soon">Due ${f.money(bal)}</span>` : `<span class="pill s-active">Paid</span>`) : ''}</div></div>`;
 }
 function exportCSV(list, ct) {
   const f = H(); if (!list.length) { f.toast('No bills in this year'); return; }
   const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const cols = ['Date', 'Shop', 'Contact person', 'Mobile', 'Bill no', 'Service type', 'Customer', 'Amount', 'Received', 'Balance', 'Payment', 'Payment mode'];
-  const rows = [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(e => [e.date, e.shop, e.person, e.phone, e.billNo, isNew(e) ? 'New sale' : 'Refilling', ct[e.id] === 'new' ? 'New customer' : 'Old customer', num(e.amount), f.receivedOf(e), f.balanceOf(e), e.payment, e.payMode || ''].map(q).join(','));
+  const cols = ['Date', 'Shop', 'Contact person', 'Mobile', 'Bill no', 'Service type', 'Customer', 'Amount', 'Received', 'Balance', 'Payment', 'Payment mode', 'Discount', 'Final bill'];
+  const rows = [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(e => [e.date, e.shop, e.person, e.phone, e.billNo, isNew(e) ? 'New sale' : 'Refilling', ct[e.id] === 'new' ? 'New customer' : 'Old customer', num(e.amount), f.receivedOf(e), f.balanceOf(e), e.payment, e.payMode || '', num(e.discount), f.netOf(e)].map(q).join(','));
   f.saveFile('payments-' + periodLabel(yearSel).replace(/\s+/g, '-') + '.csv', '\ufeff' + cols.map(q).join(',') + '\n' + rows.join('\n'), 'text/csv');
 }
 
