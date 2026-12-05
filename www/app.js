@@ -34,7 +34,9 @@ const P = {
   android:'<path d="M5 16V9a7 7 0 0 1 14 0v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM8 4 6.5 2M16 4l1.5-2M9 9h.01M15 9h.01M3 10v4M21 10v4"/>',
   lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   wifi:'<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01"/>',
-  pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'
+  pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  rupee:'<path d="M6 4h12M6 9h12M14.5 4c2.5 0 4 2 4 4.5S17 13 14.5 13H7l8 7"/>',
+  stop:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>'
 };
 function ic(n, s = 20, w = 2) { return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`; }
 
@@ -61,11 +63,15 @@ function lsDel(k) { try { localStorage.removeItem(k); } catch (_) {} }
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 
-const STATUS = { overdue: ['Overdue','s-overdue'], today: ['Due today','s-today'], soon: ['Due soon','s-soon'], upcoming: ['Upcoming','s-upcoming'], active: ['Active','s-active'], renewed: ['Refilled','s-renewed'] };
-function statusOf(e) { if (e.status === 'renewed') return 'renewed'; const d = daysUntil(e.dueDate); if (d == null) return 'active'; if (d < 0) return 'overdue'; if (d === 0) return 'today'; if (d <= 7) return 'soon'; if (d <= 30) return 'upcoming'; return 'active'; }
+const STATUS = { overdue: ['Overdue','s-overdue'], today: ['Due today','s-today'], soon: ['Due soon','s-soon'], upcoming: ['Upcoming','s-upcoming'], active: ['Active','s-active'], renewed: ['Refilled','s-renewed'], stopped: ['Refilling stopped','s-stopped'] };
+function statusOf(e) { if (e.stopped) return 'stopped'; if (e.status === 'renewed') return 'renewed'; const d = daysUntil(e.dueDate); if (d == null) return 'active'; if (d < 0) return 'overdue'; if (d === 0) return 'today'; if (d <= 7) return 'soon'; if (d <= 30) return 'upcoming'; return 'active'; }
 function pill(e) { const s = STATUS[statusOf(e)]; return `<span class="pill ${s[1]}">${s[0]}</span>`; }
-function dueText(e) { if (e.status === 'renewed') return 'Refilled'; const d = daysUntil(e.dueDate); if (d == null) return '—'; if (d < 0) return `${-d} day${d === -1 ? '' : 's'} overdue`; if (d === 0) return 'Due today'; if (d === 1) return 'Due tomorrow'; if (d <= 45) return `in ${d} days`; return fmt(e.dueDate); }
-const AV = { overdue: ['#FEECEB','#D92D20'], today: ['#FEECEB','#D92D20'], soon: ['#FEF4E6','#B54708'], upcoming: ['#EAF2FF','#175CD3'], active: ['#E7F6EE','#067647'], renewed: ['#F1F3F6','#667085'] };
+function dueText(e) { if (e.stopped) return 'Refilling stopped'; if (e.status === 'renewed') return 'Refilled'; const d = daysUntil(e.dueDate); if (d == null) return '—'; if (d < 0) return `${-d} day${d === -1 ? '' : 's'} overdue`; if (d === 0) return 'Due today'; if (d === 1) return 'Due tomorrow'; if (d <= 45) return `in ${d} days`; return fmt(e.dueDate); }
+const AV = { overdue: ['#FEECEB','#D92D20'], today: ['#FEECEB','#D92D20'], soon: ['#FEF4E6','#B54708'], upcoming: ['#EAF2FF','#175CD3'], active: ['#E7F6EE','#067647'], renewed: ['#F1F3F6','#667085'], stopped: ['#F1F3F6','#475467'] };
+const STOP_REASONS = ['Shop closed', 'Not interested', 'Went to other vendor', 'Shifted / moved', 'Other'];
+function receivedOf(e) { const a = +e.amount || 0; if (e.payment === 'Pending') return 0; if (e.payment === 'Partial') return Math.min(a, Math.max(0, +e.paidAmount || 0)); return a; }
+function balanceOf(e) { return Math.max(0, (+e.amount || 0) - receivedOf(e)); }
+function payPill(e) { if (!e.payment) return ''; const a = +e.amount || 0; const txt = e.payment === 'Partial' ? 'Partial · ' + money(receivedOf(e)) + ' of ' + money(a) : e.payment + (a ? ' · ' + money(a) : ''); return `<span class="pill ${e.payment === 'Paid' ? 's-active' : 's-soon'}">${esc(txt)}</span>`; }
 const EXT_TYPES = ['ABC Type','Automatic ABC Type','CO2 Type','Water / Foam Type','Clean Agent Type','K Type (Kitchen)','DCP Type','Other'];
 
 /* ---------------- Platform ---------------- */
@@ -163,7 +169,7 @@ function renderLogin(err) {
 }
 
 /* ---------------- App shell ---------------- */
-const NAV = Object.assign({ dashboard: ['home','Dashboard','Home'], entries: ['list','All entries','Entries'] }, window.FTLeads ? { leads: ['pin','Leads & visits','Leads'] } : {}, { monthly: ['cal','Monthly view','Monthly'] });
+const NAV = Object.assign({ dashboard: ['home','Dashboard','Home'], entries: ['list','All entries','Entries'] }, window.FTLeads ? { leads: ['pin','Leads & visits','Leads'] } : {}, { monthly: ['cal','Monthly view','Monthly'] }, window.FTPay ? { payments: ['rupee','Payments','Payments'] } : {});
 
 function renderShell() {
   $('#root').innerHTML = `<div class="app">
@@ -299,23 +305,24 @@ async function removeDocs(paths) { if (!paths.length) return; try { await sb.sto
 function greeting() { const h = new Date().getHours(); return (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ' · ' + fmt(iso(today())); }
 function render() {
   const el = $('#view'); if (!el) return;
-  const titles = { dashboard: 'Dashboard', entries: 'All entries', monthly: 'Monthly view', leads: 'Leads & visits' };
+  const titles = { dashboard: 'Dashboard', entries: 'All entries', monthly: 'Monthly view', leads: 'Leads & visits', payments: 'Payments' };
   $('#pageTitle').innerHTML = esc(titles[view]) + (offline && loaded ? `<span class="offline-tag">${ic('wifi', 13)}Offline</span>` : '');
   updateBadges();
   if (!loaded) { el.innerHTML = skeleton(); $('#pageSub').textContent = 'Loading…'; return; }
   if (view === 'dashboard') renderDashboard(el);
   else if (view === 'entries') renderEntries(el);
   else if (view === 'leads' && window.FTLeads) FTLeads.render(el);
+  else if (view === 'payments' && window.FTPay) FTPay.render(el);
   else renderMonthly(el);
 }
 function skeleton() { let r = ''; for (let i = 0; i < 5; i++) r += `<div class="row" style="cursor:default"><div class="avatar skel" style="height:42px"></div><div class="mid"><div class="skel" style="width:55%;margin-bottom:8px"></div><div class="skel" style="width:35%;height:11px"></div></div></div>`; return `<div class="stats">${'<div class="card stat"><div class="skel" style="width:60%"></div><div class="skel" style="width:40%;height:26px;margin-top:12px"></div></div>'.repeat(4)}</div><div class="card"><div class="section-h"><div class="skel" style="width:140px"></div></div>${r}</div>`; }
 
-function active() { return entries.filter(e => e.status !== 'renewed'); }
+function active() { return entries.filter(e => e.status !== 'renewed' && !e.stopped); }
 function counts() {
   const a = active(); const t = today(); const c = { overdue: 0, week: 0, month: 0, bottles: 0, customers: 0, pending: 0 };
   const names = new Set();
   a.forEach(e => { const d = daysUntil(e.dueDate); if (d != null && d < 0) c.overdue++; if (d != null && d >= 0 && d <= 7) c.week++; const dd = pd(e.dueDate); if (dd && dd.getFullYear() === t.getFullYear() && dd.getMonth() === t.getMonth()) c.month++; c.bottles += qtyOf(e); names.add((e.shop || '').trim().toLowerCase()); });
-  entries.forEach(e => { if (e.payment === 'Pending') c.pending += (+e.amount || 0); });
+  entries.forEach(e => { if (e.payment === 'Pending' || e.payment === 'Partial') c.pending += balanceOf(e); });
   c.customers = names.size; return c;
 }
 function updateBadges() { const c = counts(); const n = c.overdue + c.week; $$('[data-badge]').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !loaded); }); }
@@ -350,6 +357,7 @@ function renderDashboard(el) {
     ${stat('month', 'Due in ' + MONTHS_L[t.getMonth()], c.month, 'This month', ['#EAF2FF','#175CD3'], 'cal')}
     ${stat('all', 'Bottles in service', c.bottles, c.customers + ' customer' + (c.customers === 1 ? '' : 's'), ['#E7F6EE','#067647'], 'fire')}
   </div>
+  ${window.FTPay ? FTPay.dashboardHTML() : ''}
   <div class="grid2">
     <div class="card"><div class="section-h"><h3>Needs attention</h3><button class="link" data-nav="entries">See all</button></div>
       <div class="list">${attention.length ? attention.map(e => rowHTML(e)).join('') : emptyBox('Nothing overdue or due this week. All good!', 'check')}</div></div>
@@ -362,16 +370,17 @@ function renderDashboard(el) {
   </div>`;
   bindRows(el);
   if (window.FTLeads) FTLeads.bindDashboard(el);
+  if (window.FTPay) FTPay.bindDashboard(el);
   $$('[data-stat]', el).forEach(s => s.addEventListener('click', () => { const k = s.dataset.stat; if (k === 'month') { monthSel = { y: t.getFullYear(), m: t.getMonth() }; go('monthly'); } else { filter = k === 'all' ? 'all' : k; go('entries'); } }));
   const sa = $('#seeAtt', el); if (sa) sa.addEventListener('click', () => { filter = 'attention'; go('entries'); });
   const is = $('#impSeed', el); if (is) is.addEventListener('click', importSeed);
   const ms = $('#mSearch', el); if (ms) ms.addEventListener('input', () => { query = ms.value; $('#globalSearch').value = query; go('entries'); setTimeout(() => { const x = $('#mSearch2'); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 0); });
 }
 
-const FILTERS = [['all','All'],['attention','Needs attention'],['overdue','Overdue'],['soon','Due in 7 days'],['upcoming','Next 30 days'],['active','Active'],['renewed','Refilled'],['pending','Payment pending']];
+const FILTERS = [['all','All'],['attention','Needs attention'],['overdue','Overdue'],['soon','Due in 7 days'],['upcoming','Next 30 days'],['active','Active'],['renewed','Refilled'],['pending','Payment pending'],['stopped','Refilling stopped']];
 function matchFilter(e, f) { const s = statusOf(e);
-  if (f === 'all') return s !== 'renewed'; if (f === 'attention') return s === 'overdue' || s === 'today' || s === 'soon';
-  if (f === 'soon') return s === 'today' || s === 'soon'; if (f === 'pending') return e.payment === 'Pending'; return s === f; }
+  if (f === 'all') return s !== 'renewed' && s !== 'stopped'; if (f === 'attention') return s === 'overdue' || s === 'today' || s === 'soon';
+  if (f === 'soon') return s === 'today' || s === 'soon'; if (f === 'pending') return e.payment === 'Pending' || e.payment === 'Partial'; return s === f; }
 function matchQuery(e, q) { if (!q) return true; q = q.toLowerCase().trim(); const hay = [e.shop, e.person, e.phone, e.area, e.address, e.billNo, e.notes, (e.items || []).map(itemLabel).join(' ')].join(' ').toLowerCase(); return q.split(/\s+/).every(w => hay.includes(w) || hay.replace(/\s/g, '').includes(w)); }
 function renderEntries(el) {
   $('#pageSub').textContent = '';
@@ -480,7 +489,8 @@ function openDetail(id) {
   const w = openLayer(`<div class="sheet"><div class="grab"></div>
    <div class="sheet-h"><h2>${esc(e.shop || 'Entry')}</h2><button class="icon-btn" data-x>${ic('x', 20)}</button></div>
    <div class="sheet-b">
-     <div class="d-top">${pill(e)}<span class="d-type">${esc(e.type || '')}</span><span class="d-type">${q} bottle${q === 1 ? '' : 's'}</span>${e.payment ? `<span class="pill ${e.payment === 'Paid' ? 's-active' : 's-soon'}">${esc(e.payment)}${e.amount ? ' · ' + money(e.amount) : ''}</span>` : ''}</div>
+     <div class="d-top">${pill(e)}<span class="d-type">${esc(e.type || '')}</span><span class="d-type">${q} bottle${q === 1 ? '' : 's'}</span>${payPill(e)}</div>
+     ${e.stopped ? `<div class="stopbox">${ic('stop', 18)}<div><b>Refilling stopped${e.stopped.on ? ' · ' + fmt(e.stopped.on) : ''}</b><p>${esc(e.stopped.reason || '')}${e.stopped.note ? ' — ' + esc(e.stopped.note) : ''}. No reminders for this customer.</p></div></div>` : ''}
      <div class="timeline"><div><div class="t">${e.type === 'New Installation' ? 'Supply date' : 'Refilling date'}</div><div class="v">${fmt(e.date)}</div></div>
        <div class="arrow">${ic('chevR', 18, 2.4)}<div>1 year</div></div>
        <div class="right"><div class="t">Refill due</div><div class="v" style="color:${['overdue','today'].includes(statusOf(e)) ? 'var(--red)' : 'inherit'}">${fmt(e.dueDate)}</div><div style="font-size:12px;font-weight:700;color:var(--ink3)">${esc(dueText(e))}</div></div></div>
@@ -501,15 +511,19 @@ function openDetail(id) {
        <div class="full"><div class="k">Address</div><div class="v">${esc(e.address || '—')}${e.area ? ` <span class="d-type">${esc(e.area)}</span>` : ''}</div></div>
        ${e.location ? `<div class="full"><button class="btn btn-sm btn-ghost" data-map>${ic('pin', 15)}Open location in map</button></div>` : ''}
        ${e.billNo || e.amount ? `<div><div class="k">Bill no.</div><div class="v">${esc(e.billNo || '—')}</div></div><div><div class="k">Amount</div><div class="v">${e.amount ? money(e.amount) : '—'}</div></div>` : ''}
+       ${(+e.amount || 0) && (e.payment === 'Pending' || e.payment === 'Partial') ? `<div><div class="k">Received</div><div class="v">${money(receivedOf(e))}</div></div><div><div class="k">Balance due</div><div class="v" style="color:var(--red)">${money(balanceOf(e))}</div></div>` : ''}
+       ${e.payMode ? `<div class="full"><div class="k">Payment mode</div><div class="v">${esc(e.payMode)}</div></div>` : ''}
+       ${balanceOf(e) && tel ? `<div class="full"><button class="btn btn-sm btn-ghost" data-payrem>${ic('wa', 15)}WhatsApp payment reminder · ${money(balanceOf(e))}</button></div>` : ''}
      </div>
      ${(e.items || []).length ? `<div class="blk-h">Extinguishers</div><table class="it"><thead><tr><th>Type</th><th>Capacity</th><th>Qty</th></tr></thead><tbody>${e.items.map(i => `<tr><td>${esc(i.type || '')}</td><td>${i.capacity ? esc(i.capacity) + ' Kg' : '—'}</td><td>${esc(i.qty || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
      <div class="blk-h">Documents (${docs.length})</div>
      ${docs.length ? `<div class="docs">${docs.map((d, i) => { const k = docKind(d); return `<button class="doc" data-doc="${i}"><div class="th" data-th="${i}">${k === 'img' ? '' : `<span class="fi ${k}" style="width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:12px">${k === 'pdf' ? 'PDF' : 'FILE'}</span>`}</div><div class="dn"><small>${esc(d.kind || 'Document')}</small><b>${esc(d.name || 'file')}</b></div></button>`; }).join('')}</div>` : `<div class="empty" style="padding:14px;border:1px dashed var(--line);border-radius:12px;margin-bottom:18px">No documents. Use Edit to add certificate / bill.</div>`}
      ${e.notes ? `<div class="blk-h">Notes</div><div class="note">${esc(e.notes)}</div>` : ''}
+     ${!e.stopped && e.status !== 'renewed' ? `<button class="stoplink" data-stop>${ic('stop', 15)}Stop refilling for this customer (shop closed / not needed)</button>` : ''}
    </div>
    <div class="sheet-f">
      <button class="btn btn-danger" data-del title="Delete">${ic('trash', 17)}</button>
-     ${e.status === 'renewed' ? `<button class="btn btn-ghost" style="flex:1" data-reopen>${ic('refresh', 17)}Mark as not refilled</button>` : `<button class="btn btn-primary" style="flex:1" data-renew>${ic('refresh', 17)}Mark refilled · start next year</button>`}
+     ${e.stopped ? `<button class="btn btn-ghost" style="flex:1" data-restart>${ic('refresh', 17)}Restart refilling</button>` : e.status === 'renewed' ? `<button class="btn btn-ghost" style="flex:1" data-reopen>${ic('refresh', 17)}Mark as not refilled</button>` : `<button class="btn btn-primary" style="flex:1" data-renew>${ic('refresh', 17)}Mark refilled · start next year</button>`}
    </div></div>`);
   $('[data-x]', w).addEventListener('click', w._close);
   $('[data-call]', w).addEventListener('click', () => tel && openExternal('tel:' + tel));
@@ -521,10 +535,34 @@ function openDetail(id) {
   $$('[data-doc]', w).forEach(b => b.addEventListener('click', () => openDoc(docs[+b.dataset.doc])));
   docs.forEach(async (d, i) => { if (docKind(d) !== 'img') return; try { const u = await signedUrl(d.path); const th = $(`[data-th="${i}"]`, w); if (th) th.innerHTML = `<img src="${esc(u)}" alt="" loading="lazy">`; } catch (_) {} });
   const rn = $('[data-renew]', w); if (rn) rn.addEventListener('click', () => { closeLayer(w); openForm(null, e); });
+  const pr = $('[data-payrem]', w); if (pr) pr.addEventListener('click', () => { const ph = phoneDigits(e.phone); if (!ph) return; const msg = `Namaste ${e.person || ''},\n\n${e.shop || ''} na fire extinguisher ${e.type === 'New Installation' ? 'supply' : 'refilling'} (${fmt(e.date)}${e.billNo ? ', Bill no. ' + e.billNo : ''}) nu ${money(balanceOf(e))} payment baaki che. Anukulta mujab payment karva vinanti.\n\n- ${BIZ} (Fire Safety)`; openExternal('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg)); });
+  const sp = $('[data-stop]', w); if (sp) sp.addEventListener('click', () => openStop(e, w));
+  const rs = $('[data-restart]', w); if (rs) rs.addEventListener('click', async () => { if (!await confirmBox('Restart refilling?', `“${e.shop}” will come back in reminders and due lists.`, 'Restart')) return; try { const body = { ...e, updatedAt: new Date().toISOString() }; delete body.id; delete body.stopped; await dbUpdate(e.id, body); toast('Refilling restarted'); closeLayer(w); fetchAll(); } catch (err) { writeErr(err); } });
   const ro = $('[data-reopen]', w); if (ro) ro.addEventListener('click', async () => { try { await dbPatch(e.id, { status: 'active', updatedAt: new Date().toISOString() }); toast('Marked as not refilled'); closeLayer(w); fetchAll(); } catch (err) { writeErr(err); } });
   $('[data-del]', w).addEventListener('click', async () => {
     if (!await confirmBox('Delete this entry?', `“${e.shop}” and its ${docs.length} document${docs.length === 1 ? '' : 's'} will be deleted permanently. This can’t be undone.`, 'Delete', true)) return;
     try { await dbDelete(e.id); closeLayer(w); toast('Entry deleted'); await removeDocs(docs.map(d => d.path).filter(Boolean)); fetchAll(); } catch (err) { writeErr(err); }
+  });
+}
+
+function openStop(e, parent) {
+  const st = { reason: STOP_REASONS[0] };
+  const w = openLayer(`<div class="sheet"><div class="grab"></div>
+   <div class="sheet-h"><h2>Stop refilling</h2><button class="icon-btn" data-x>${ic('x', 20)}</button></div>
+   <div class="sheet-b"><p style="color:var(--ink2);font-size:14px;font-weight:600;margin-bottom:14px">“${esc(e.shop)}” will move to the “Refilling stopped” list. No more reminders. Old bills and payments stay safe, and you can restart anytime.</p>
+     <div class="fgrid">
+       <div class="f full"><label>Reason</label><div class="ochips" id="spR">${STOP_REASONS.map(r => `<button type="button" class="ochip ${r === st.reason ? 'on' : ''}" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
+       <div class="f"><label>Stopped on</label><input name="spOn" type="date" value="${iso(today())}"></div>
+       <div class="f full"><label>Note (optional)</label><textarea name="spNote" rows="2" placeholder="e.g. Shop closed in Oct, owner moved to Surat"></textarea></div>
+     </div></div>
+   <div class="sheet-f"><button class="btn btn-ghost" style="flex:1" data-x2>Cancel</button><button class="btn btn-primary" style="flex:2" data-ok>${ic('stop', 17)}Stop refilling</button></div></div>`);
+  $('[data-x]', w).addEventListener('click', w._close); $('[data-x2]', w).addEventListener('click', w._close);
+  $$('#spR button', w).forEach(b => b.addEventListener('click', () => { st.reason = b.dataset.v; $$('#spR button', w).forEach(x => x.classList.toggle('on', x === b)); }));
+  $('[data-ok]', w).addEventListener('click', async () => {
+    const on = $('[name=spOn]', w).value || iso(today()); const note = $('[name=spNote]', w).value.trim();
+    const btn = $('[data-ok]', w); btn.disabled = true;
+    try { await dbPatch(e.id, { stopped: { on, reason: st.reason, note }, updatedAt: new Date().toISOString() }); closeLayer(w); if (parent) closeLayer(parent); toast('Moved to “Refilling stopped”'); fetchAll(); }
+    catch (err) { btn.disabled = false; writeErr(err); }
   });
 }
 
@@ -539,6 +577,7 @@ function openForm(e, renewFrom, opts) {
     date: isEdit ? (e.date || t) : t, dueDate: isEdit ? (e.dueDate || addYearMinusDay(e.date || t)) : addYearMinusDay(t), dueManual: isEdit,
     items: (src.items && src.items.length ? src.items : [{ type: 'ABC Type', capacity: '6', qty: 1 }]).map(i => ({ ...i })),
     billNo: isEdit ? (e.billNo || '') : '', amount: isEdit ? (e.amount || '') : '', payment: isEdit ? (e.payment || 'Paid') : 'Paid', notes: isEdit ? (e.notes || '') : '',
+    paidAmount: isEdit ? (e.paidAmount || '') : '', payMode: isEdit ? (e.payMode || '') : '',
     docs: isEdit ? (e.docs || []).map(d => ({ ...d })) : []
   };
   const newUploads = []; let uploading = 0;
@@ -563,7 +602,9 @@ function openForm(e, renewFrom, opts) {
         <div class="fs-title">Bill & documents</div>
         <div class="f"><label>Bill / Invoice no.</label><input name="billNo" autocomplete="off"></div>
         <div class="f"><label>Amount (₹)</label><input name="amount" type="number" inputmode="decimal" min="0" placeholder="0"></div>
-        <div class="f full"><label>Payment</label><div class="seg" id="segPay"><button type="button" data-v="Paid">Paid</button><button type="button" data-v="Pending">Pending</button></div></div>
+        <div class="f full"><label>Payment</label><div class="seg seg3" id="segPay"><button type="button" data-v="Paid">Paid</button><button type="button" data-v="Partial">Part paid</button><button type="button" data-v="Pending">Pending</button></div></div>
+        <div class="f hidden" id="fPaid"><label>Received so far (₹)</label><input name="paidAmount" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="f"><label>Payment mode</label><select name="payMode"><option value="">—</option><option>Cash</option><option>UPI</option><option>Bank transfer</option><option>Cheque</option></select></div>
         <div class="f full">
           <label class="drop" id="drop">${ic('upload', 22)}<div style="margin-top:4px">Upload certificate, bill, photos</div><small>PDF or image · tap to choose or take a photo</small><input type="file" id="fileIn" multiple accept="application/pdf,image/*" hidden></label>
           <div class="files" id="files"></div>
@@ -574,10 +615,11 @@ function openForm(e, renewFrom, opts) {
     <div class="sheet-f"><button class="btn btn-ghost" data-cancel style="flex:1">Cancel</button><button class="btn btn-primary" data-save style="flex:2">${ic('check', 18, 2.4)}${isEdit ? 'Save changes' : 'Save entry'}</button></div>
   </div>`);
   const fm = $('#fm', w);
-  const FIELDS = ['shop','person','phone','address','area','location','date','dueDate','billNo','amount','notes'];
+  const FIELDS = ['shop','person','phone','address','area','location','date','dueDate','billNo','amount','notes','paidAmount','payMode'];
   FIELDS.forEach(k => { if (fm.elements[k]) fm.elements[k].value = f[k] == null ? '' : f[k]; });
   function seg(id, key) { const s = $(id, w); const upd = () => $$('button', s).forEach(b => b.classList.toggle('on', b.dataset.v === f[key])); $$('button', s).forEach(b => b.addEventListener('click', () => { f[key] = b.dataset.v; upd(); })); upd(); }
   seg('#segType', 'type'); seg('#segPay', 'payment');
+  const paidVis = () => $('#fPaid', w).classList.toggle('hidden', f.payment !== 'Partial'); paidVis(); $$('#segPay button', w).forEach(b => b.addEventListener('click', paidVis));
   fm.elements.date.addEventListener('change', () => { f.date = fm.elements.date.value; if (!f.dueManual) { f.dueDate = addYearMinusDay(f.date); fm.elements.dueDate.value = f.dueDate; } });
   fm.elements.dueDate.addEventListener('change', () => { f.dueDate = fm.elements.dueDate.value; f.dueManual = true; $('#dueHelp', w).textContent = 'Set manually'; });
   if (isEdit) $('#dueHelp', w).textContent = 'Change if needed';
@@ -634,9 +676,10 @@ function openForm(e, renewFrom, opts) {
     const body = { type: f.type, shop: f.shop, person: f.person, phone: f.phone, address: f.address, area: f.area, location: f.location, date: f.date, dueDate: f.dueDate,
       items: f.items.filter(i => i.type).map(i => ({ type: i.type, capacity: String(i.capacity || ''), qty: +i.qty || 0 })),
       billNo: f.billNo, amount: f.amount ? +f.amount : 0, payment: f.payment, notes: f.notes,
+      paidAmount: f.payment === 'Partial' && f.paidAmount ? +f.paidAmount : 0, payMode: f.payMode || '',
       docs: f.docs.filter(d => d.path).map(d => ({ path: d.path, name: d.name, kind: d.kind, contentType: d.contentType || '', size: d.size || 0 })),
       status: isEdit ? (e.status || 'active') : 'active', updatedAt: now, createdAt: isEdit ? (e.createdAt || now) : now };
-    if (isEdit) ['renewedFrom','renewedBy','seedId'].forEach(k => { if (e[k]) body[k] = e[k]; });
+    if (isEdit) ['renewedFrom','renewedBy','seedId','stopped'].forEach(k => { if (e[k]) body[k] = e[k]; });
     const btn = $('[data-save]', w); btn.disabled = true; btn.style.opacity = .7;
     try {
       if (isEdit) {
@@ -668,6 +711,8 @@ function openSettings() {
      ${!isNative ? `<div class="set-row"><div class="sic">${ic('android', 18)}</div><div class="t"><b>Android app (APK)</b><small>Install on Android for automatic reminders</small></div><a class="btn btn-sm btn-primary" href="app/arav-fire-tracker.apk" download>${ic('down', 15)}Download</a></div>` : ''}
      ${!isNative && isIOS && !isStandalone ? `<div class="set-row"><div class="sic">${ic('upload', 18)}</div><div class="t"><b>Install on iPhone</b><small>Safari → Share ⬆ → “Add to Home Screen”</small></div></div>` : ''}
      ${window.FTLeads ? FTLeads.settingsRowHTML() : ''}
+     ${window.FTPay ? `<div class="set-row"><div class="sic" style="background:var(--green-l);color:var(--green)">${ic('rupee', 18)}</div><div class="t"><b>Payments & income</b><small>New sale vs refilling, new vs old customers, year-wise</small></div><button class="btn btn-sm btn-ghost" data-gopay>Open</button></div>` : ''}
+     <div class="set-row"><div class="sic">${ic('stop', 18)}</div><div class="t"><b>Refilling stopped</b><small>${entries.filter(x => x.stopped).length} customer(s) — shop closed / not needed</small></div><button class="btn btn-sm btn-ghost" data-gostop>Open</button></div>
      <div class="set-row"><div class="sic">${ic('down', 18)}</div><div class="t"><b>Backup to Excel (CSV)</b><small>All entries in one sheet</small></div><button class="btn btn-sm btn-ghost" data-csv>Export</button></div>
      <div class="set-row"><div class="sic">${ic('file', 18)}</div><div class="t"><b>Full backup (JSON)</b><small>Every field, for safe keeping</small></div><button class="btn btn-sm btn-ghost" data-json>Export</button></div>
      <div class="set-row"><div class="sic">${ic('refresh', 18)}</div><div class="t"><b>Sync now</b><small id="syncInfo">${offline ? 'Offline — showing saved copy' : 'Connected'} · ${entries.length} entries</small></div><button class="btn btn-sm btn-ghost" data-sync>Refresh</button></div>
@@ -675,6 +720,8 @@ function openSettings() {
   $('[data-x]', w).addEventListener('click', w._close);
   $('[data-logout]', w).addEventListener('click', async () => { if (!await confirmBox('Sign out?', 'You’ll need your email and password to sign in again on this device. Your data stays safe online.', 'Sign out')) return; closeLayer(w); try { await sb.auth.signOut(); } catch (_) { renderLogin(); } });
   $('[data-csv]', w).addEventListener('click', exportCSV);
+  const gp = $('[data-gopay]', w); if (gp) gp.addEventListener('click', () => { closeLayer(w); go('payments'); });
+  $('[data-gostop]', w).addEventListener('click', () => { closeLayer(w); filter = 'stopped'; go('entries'); });
   const pl = $('[data-pricelist]', w); if (pl) pl.addEventListener('click', () => { closeLayer(w); FTLeads.openPriceList(); });
   $('[data-json]', w).addEventListener('click', exportJSON);
   $('[data-sync]', w).addEventListener('click', async () => { await fetchAll(); toast(offline ? 'Still offline' : 'Synced'); const s = $('#syncInfo', w); if (s) s.textContent = (offline ? 'Offline' : 'Connected') + ' · ' + entries.length + ' entries'; });
@@ -693,9 +740,9 @@ function openSettings() {
 }
 
 function csvText() {
-  const cols = ['Shop','Contact person','Mobile','Area','Address','Service type','Service date','Refill due date','Status','Extinguishers','Total bottles','Bill no','Amount','Payment','Notes','Documents'];
+  const cols = ['Shop','Contact person','Mobile','Area','Address','Service type','Service date','Refill due date','Status','Extinguishers','Total bottles','Bill no','Amount','Payment','Notes','Documents','Received','Balance','Payment mode','Refilling stopped on','Stop reason'];
   const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = [...entries].sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).map(e => [e.shop, e.person, e.phone, e.area, e.address, e.type, e.date, e.dueDate, STATUS[statusOf(e)][0], (e.items || []).map(i => itemLabel(i) + ' x' + i.qty).join('; '), qtyOf(e), e.billNo, e.amount, e.payment, e.notes, (e.docs || []).map(d => d.name).join('; ')].map(q).join(','));
+  const rows = [...entries].sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).map(e => [e.shop, e.person, e.phone, e.area, e.address, e.type, e.date, e.dueDate, STATUS[statusOf(e)][0], (e.items || []).map(i => itemLabel(i) + ' x' + i.qty).join('; '), qtyOf(e), e.billNo, e.amount, e.payment, e.notes, (e.docs || []).map(d => d.name).join('; '), receivedOf(e), balanceOf(e), e.payMode || '', e.stopped ? e.stopped.on : '', e.stopped ? [e.stopped.reason, e.stopped.note].filter(Boolean).join(' - ') : ''].map(q).join(','));
   return '﻿' + cols.map(q).join(',') + '\n' + rows.join('\n');
 }
 async function saveFile(name, text, mime) {
@@ -786,6 +833,6 @@ async function setupNative() {
   }
 }
 
-window.FT = { get sb() { return sb; }, get user() { return user; }, get entries() { return entries; }, get view() { return view; }, $, $$, ic, esc, fmt, pd, iso, today, daysUntil, initials, money, phoneDigits, openLayer, closeLayer, confirmBox, toast, uploadDoc, signedUrl, removeDocs, openDoc, docKind, openExternal, openForm, go, render, plug, saveFile, isNative, REMIND_H, BIZ, EXT_TYPES };
+window.FT = { get sb() { return sb; }, get user() { return user; }, get entries() { return entries; }, get view() { return view; }, $, $$, ic, esc, fmt, pd, iso, today, daysUntil, initials, money, phoneDigits, openLayer, closeLayer, confirmBox, toast, uploadDoc, signedUrl, removeDocs, openDoc, docKind, openExternal, openForm, go, render, plug, saveFile, isNative, REMIND_H, BIZ, EXT_TYPES, openDetail, receivedOf, balanceOf, statusOf, pill, payPill, qtyOf, MONTHS, MONTHS_L };
 boot();
 })();
