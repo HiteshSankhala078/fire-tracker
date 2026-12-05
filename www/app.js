@@ -69,9 +69,12 @@ function pill(e) { const s = STATUS[statusOf(e)]; return `<span class="pill ${s[
 function dueText(e) { if (e.stopped) return 'Refilling stopped'; if (e.status === 'renewed') return 'Refilled'; const d = daysUntil(e.dueDate); if (d == null) return '—'; if (d < 0) return `${-d} day${d === -1 ? '' : 's'} overdue`; if (d === 0) return 'Due today'; if (d === 1) return 'Due tomorrow'; if (d <= 45) return `in ${d} days`; return fmt(e.dueDate); }
 const AV = { overdue: ['#FEECEB','#D92D20'], today: ['#FEECEB','#D92D20'], soon: ['#FEF4E6','#B54708'], upcoming: ['#EAF2FF','#175CD3'], active: ['#E7F6EE','#067647'], renewed: ['#F1F3F6','#667085'], stopped: ['#F1F3F6','#475467'] };
 const STOP_REASONS = ['Shop closed', 'Not interested', 'Went to other vendor', 'Shifted / moved', 'Other'];
-function receivedOf(e) { const a = +e.amount || 0; if (e.payment === 'Pending') return 0; if (e.payment === 'Partial') return Math.min(a, Math.max(0, +e.paidAmount || 0)); return a; }
-function balanceOf(e) { return Math.max(0, (+e.amount || 0) - receivedOf(e)); }
-function payPill(e) { if (!e.payment) return ''; const a = +e.amount || 0; const txt = e.payment === 'Partial' ? 'Partial · ' + money(receivedOf(e)) + ' of ' + money(a) : e.payment + (a ? ' · ' + money(a) : ''); return `<span class="pill ${e.payment === 'Paid' ? 's-active' : 's-soon'}">${esc(txt)}</span>`; }
+function netOf(e) { return Math.max(0, (+e.amount || 0) - (+e.discount || 0)); }
+function paysOf(e) { return Array.isArray(e.pays) ? e.pays : []; }
+function receivedOf(e) { const n = netOf(e); const p = paysOf(e); if (p.length) return p.reduce((s, x) => s + (+x.amt || 0), 0); if (e.payment === 'Pending') return 0; if (e.payment === 'Partial') return Math.min(n, Math.max(0, +e.paidAmount || 0)); return n; }
+function balanceOf(e) { return Math.max(0, netOf(e) - receivedOf(e)); }
+function payStatus(net, recv) { return recv >= net ? 'Paid' : recv > 0 ? 'Partial' : 'Pending'; }
+function payPill(e) { if (!e.payment) return ''; const n = netOf(e), d = (+e.amount || 0) - n; const txt = e.payment === 'Partial' ? 'Partial · ' + money(receivedOf(e)) + ' of ' + money(n) : e.payment + (n ? ' · ' + money(n) : '') + (d > 0 ? ' (' + money(d) + ' less)' : ''); return `<span class="pill ${e.payment === 'Paid' ? 's-active' : 's-soon'}">${esc(txt)}</span>`; }
 const EXT_TYPES = ['ABC Type','Automatic ABC Type','CO2 Type','Water / Foam Type','Clean Agent Type','K Type (Kitchen)','DCP Type','Other'];
 
 /* ---------------- Platform ---------------- */
@@ -511,10 +514,12 @@ function openDetail(id) {
        <div class="full"><div class="k">Address</div><div class="v">${esc(e.address || '—')}${e.area ? ` <span class="d-type">${esc(e.area)}</span>` : ''}</div></div>
        ${e.location ? `<div class="full"><button class="btn btn-sm btn-ghost" data-map>${ic('pin', 15)}Open location in map</button></div>` : ''}
        ${e.billNo || e.amount ? `<div><div class="k">Bill no.</div><div class="v">${esc(e.billNo || '—')}</div></div><div><div class="k">Amount</div><div class="v">${e.amount ? money(e.amount) : '—'}</div></div>` : ''}
-       ${(+e.amount || 0) && (e.payment === 'Pending' || e.payment === 'Partial') ? `<div><div class="k">Received</div><div class="v">${money(receivedOf(e))}</div></div><div><div class="k">Balance due</div><div class="v" style="color:var(--red)">${money(balanceOf(e))}</div></div>` : ''}
-       ${e.payMode ? `<div class="full"><div class="k">Payment mode</div><div class="v">${esc(e.payMode)}</div></div>` : ''}
-       ${balanceOf(e) && tel ? `<div class="full"><button class="btn btn-sm btn-ghost" data-payrem>${ic('wa', 15)}WhatsApp payment reminder · ${money(balanceOf(e))}</button></div>` : ''}
+       ${+e.discount ? `<div><div class="k">Discount / less</div><div class="v">${money(e.discount)}</div></div><div><div class="k">Final bill</div><div class="v">${money(netOf(e))}</div></div>` : ''}
+       ${netOf(e) && (balanceOf(e) || paysOf(e).length) ? `<div><div class="k">Received</div><div class="v">${money(receivedOf(e))}</div></div><div><div class="k">Balance due</div><div class="v" style="color:${balanceOf(e) ? 'var(--red)' : 'var(--green)'}">${balanceOf(e) ? money(balanceOf(e)) : 'Nil · settled'}</div></div>` : ''}
+       ${e.payMode && !paysOf(e).length ? `<div class="full"><div class="k">Payment mode</div><div class="v">${esc(e.payMode)}</div></div>` : ''}
      </div>
+     ${paysOf(e).length ? `<div class="blk-h">Payments received (${paysOf(e).length})</div><table class="it"><thead><tr><th>Date</th><th>Mode</th><th>Amount</th></tr></thead><tbody>${paysOf(e).map(x => `<tr><td>${fmt(x.date)}${x.note ? `<div style="font-size:12px;color:var(--ink3)">${esc(x.note)}</div>` : ''}</td><td>${esc(x.mode || '—')}</td><td>${money(x.amt)}</td></tr>`).join('')}</tbody></table>` : ''}
+     ${balanceOf(e) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 18px"><button class="btn btn-sm btn-primary" data-addpay>${ic('plus', 15, 2.4)}Add payment · ${money(balanceOf(e))} due</button>${tel ? `<button class="btn btn-sm btn-ghost" data-payrem>${ic('wa', 15)}WhatsApp reminder</button>` : ''}</div>` : ''}
      ${(e.items || []).length ? `<div class="blk-h">Extinguishers</div><table class="it"><thead><tr><th>Type</th><th>Capacity</th><th>Qty</th></tr></thead><tbody>${e.items.map(i => `<tr><td>${esc(i.type || '')}</td><td>${i.capacity ? esc(i.capacity) + ' Kg' : '—'}</td><td>${esc(i.qty || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
      <div class="blk-h">Documents (${docs.length})</div>
      ${docs.length ? `<div class="docs">${docs.map((d, i) => { const k = docKind(d); return `<button class="doc" data-doc="${i}"><div class="th" data-th="${i}">${k === 'img' ? '' : `<span class="fi ${k}" style="width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:12px">${k === 'pdf' ? 'PDF' : 'FILE'}</span>`}</div><div class="dn"><small>${esc(d.kind || 'Document')}</small><b>${esc(d.name || 'file')}</b></div></button>`; }).join('')}</div>` : `<div class="empty" style="padding:14px;border:1px dashed var(--line);border-radius:12px;margin-bottom:18px">No documents. Use Edit to add certificate / bill.</div>`}
@@ -536,12 +541,48 @@ function openDetail(id) {
   docs.forEach(async (d, i) => { if (docKind(d) !== 'img') return; try { const u = await signedUrl(d.path); const th = $(`[data-th="${i}"]`, w); if (th) th.innerHTML = `<img src="${esc(u)}" alt="" loading="lazy">`; } catch (_) {} });
   const rn = $('[data-renew]', w); if (rn) rn.addEventListener('click', () => { closeLayer(w); openForm(null, e); });
   const pr = $('[data-payrem]', w); if (pr) pr.addEventListener('click', () => { const ph = phoneDigits(e.phone); if (!ph) return; const msg = `Namaste ${e.person || ''},\n\n${e.shop || ''} na fire extinguisher ${e.type === 'New Installation' ? 'supply' : 'refilling'} (${fmt(e.date)}${e.billNo ? ', Bill no. ' + e.billNo : ''}) nu ${money(balanceOf(e))} payment baaki che. Anukulta mujab payment karva vinanti.\n\n- ${BIZ} (Fire Safety)`; openExternal('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg)); });
+  const ap = $('[data-addpay]', w); if (ap) ap.addEventListener('click', () => openAddPay(e, w));
   const sp = $('[data-stop]', w); if (sp) sp.addEventListener('click', () => openStop(e, w));
   const rs = $('[data-restart]', w); if (rs) rs.addEventListener('click', async () => { if (!await confirmBox('Restart refilling?', `“${e.shop}” will come back in reminders and due lists.`, 'Restart')) return; try { const body = { ...e, updatedAt: new Date().toISOString() }; delete body.id; delete body.stopped; await dbUpdate(e.id, body); toast('Refilling restarted'); closeLayer(w); fetchAll(); } catch (err) { writeErr(err); } });
   const ro = $('[data-reopen]', w); if (ro) ro.addEventListener('click', async () => { try { await dbPatch(e.id, { status: 'active', updatedAt: new Date().toISOString() }); toast('Marked as not refilled'); closeLayer(w); fetchAll(); } catch (err) { writeErr(err); } });
   $('[data-del]', w).addEventListener('click', async () => {
     if (!await confirmBox('Delete this entry?', `“${e.shop}” and its ${docs.length} document${docs.length === 1 ? '' : 's'} will be deleted permanently. This can’t be undone.`, 'Delete', true)) return;
     try { await dbDelete(e.id); closeLayer(w); toast('Entry deleted'); await removeDocs(docs.map(d => d.path).filter(Boolean)); fetchAll(); } catch (err) { writeErr(err); }
+  });
+}
+
+function openAddPay(e, parent) {
+  const net = netOf(e), recv = receivedOf(e), bal = balanceOf(e);
+  const w = openLayer(`<div class="sheet"><div class="grab"></div>
+   <div class="sheet-h"><h2>Add payment</h2><button class="icon-btn" data-x>${ic('x', 20)}</button></div>
+   <div class="sheet-b">
+     <div class="kv"><div><div class="k">Bill</div><div class="v">${money(net)}</div></div><div><div class="k">Received till now</div><div class="v">${money(recv)}</div></div>
+       <div class="full"><div class="k">Balance due</div><div class="v" style="color:var(--red)">${money(bal)}</div></div></div>
+     <div class="fgrid">
+       <div class="f"><label>Amount received now (₹)</label><input name="apAmt" type="number" inputmode="decimal" min="0" value="${bal}"></div>
+       <div class="f"><label>Date</label><input name="apDate" type="date" value="${iso(today())}"></div>
+       <div class="f"><label>Payment mode</label><select name="apMode"><option value="">—</option>${['Cash', 'UPI', 'Bank transfer', 'Cheque'].map(m => `<option ${m === e.payMode ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+       <div class="f"><label>Note (optional)</label><input name="apNote" placeholder="e.g. 2nd installment" autocomplete="off"></div>
+       <div class="f full"><label style="display:flex;align-items:flex-start;gap:10px;font-weight:700;font-size:14px;color:var(--ink)"><input type="checkbox" name="apSettle" style="width:20px;height:20px;margin-top:1px;flex-shrink:0">Customer paid less — close this bill and write the remaining as discount</label></div>
+       <div class="f full"><div class="help" id="apAfter" style="font-size:13.5px;font-weight:800"></div></div>
+     </div></div>
+   <div class="sheet-f"><button class="btn btn-ghost" style="flex:1" data-x2>Cancel</button><button class="btn btn-primary" style="flex:2" data-ok>${ic('check', 18, 2.4)}Save payment</button></div></div>`);
+  const A = $('[name=apAmt]', w), S = $('[name=apSettle]', w), out = $('#apAfter', w);
+  const calc = () => { const a = Math.max(0, +A.value || 0); const left = Math.max(0, bal - a); out.style.color = left && !S.checked ? 'var(--amber)' : 'var(--green)'; out.textContent = left ? (S.checked ? `Bill closed · ${money(left)} written as discount · nothing pending` : `After this: ${money(left)} still pending`) : 'After this: fully paid ✓'; };
+  A.addEventListener('input', calc); S.addEventListener('change', calc); calc();
+  $('[data-x]', w).addEventListener('click', w._close); $('[data-x2]', w).addEventListener('click', w._close);
+  $('[data-ok]', w).addEventListener('click', async () => {
+    const amt = Math.max(0, +A.value || 0), settle = S.checked;
+    if (!amt && !settle) { toast('Enter the amount received'); A.focus(); return; }
+    const mode = $('[name=apMode]', w).value;
+    const pays = paysOf(e).length ? paysOf(e).map(x => ({ ...x })) : (e.payment === 'Partial' && +e.paidAmount > 0 ? [{ date: e.date || iso(today()), amt: +e.paidAmount, mode: e.payMode || '', note: 'Earlier payment' }] : []);
+    if (amt) pays.push({ date: $('[name=apDate]', w).value || iso(today()), amt, mode, note: $('[name=apNote]', w).value.trim() });
+    const r = pays.reduce((s, x) => s + (+x.amt || 0), 0);
+    let discount = +e.discount || 0; if (settle) discount += Math.max(0, (+e.amount || 0) - discount - r);
+    const n = Math.max(0, (+e.amount || 0) - discount);
+    const btn = $('[data-ok]', w); btn.disabled = true;
+    try { await dbPatch(e.id, { pays, discount, paidAmount: r, payment: payStatus(n, r), payMode: mode || e.payMode || '', updatedAt: new Date().toISOString() }); closeLayer(w); if (parent) closeLayer(parent); toast(payStatus(n, r) === 'Paid' ? 'Payment saved · bill fully paid' : 'Payment saved · ' + money(n - r) + ' pending'); await fetchAll(); openDetail(e.id); }
+    catch (err) { btn.disabled = false; writeErr(err); }
   });
 }
 
@@ -577,7 +618,7 @@ function openForm(e, renewFrom, opts) {
     date: isEdit ? (e.date || t) : t, dueDate: isEdit ? (e.dueDate || addYearMinusDay(e.date || t)) : addYearMinusDay(t), dueManual: isEdit,
     items: (src.items && src.items.length ? src.items : [{ type: 'ABC Type', capacity: '6', qty: 1 }]).map(i => ({ ...i })),
     billNo: isEdit ? (e.billNo || '') : '', amount: isEdit ? (e.amount || '') : '', payment: isEdit ? (e.payment || 'Paid') : 'Paid', notes: isEdit ? (e.notes || '') : '',
-    paidAmount: isEdit ? (e.paidAmount || '') : '', payMode: isEdit ? (e.payMode || '') : '',
+    paidAmount: isEdit ? (e.paidAmount || '') : '', payMode: isEdit ? (e.payMode || '') : '', discount: isEdit ? (e.discount || '') : '',
     docs: isEdit ? (e.docs || []).map(d => ({ ...d })) : []
   };
   const newUploads = []; let uploading = 0;
@@ -602,6 +643,7 @@ function openForm(e, renewFrom, opts) {
         <div class="fs-title">Bill & documents</div>
         <div class="f"><label>Bill / Invoice no.</label><input name="billNo" autocomplete="off"></div>
         <div class="f"><label>Amount (₹)</label><input name="amount" type="number" inputmode="decimal" min="0" placeholder="0"></div>
+        <div class="f"><label>Discount / less (₹)</label><input name="discount" type="number" inputmode="decimal" min="0" placeholder="0"><span class="help">e.g. bill 4100, took 4000 → write 100</span></div>
         <div class="f full"><label>Payment</label><div class="seg seg3" id="segPay"><button type="button" data-v="Paid">Paid</button><button type="button" data-v="Partial">Part paid</button><button type="button" data-v="Pending">Pending</button></div></div>
         <div class="f hidden" id="fPaid"><label>Received so far (₹)</label><input name="paidAmount" type="number" inputmode="decimal" min="0" placeholder="0"></div>
         <div class="f"><label>Payment mode</label><select name="payMode"><option value="">—</option><option>Cash</option><option>UPI</option><option>Bank transfer</option><option>Cheque</option></select></div>
@@ -615,11 +657,12 @@ function openForm(e, renewFrom, opts) {
     <div class="sheet-f"><button class="btn btn-ghost" data-cancel style="flex:1">Cancel</button><button class="btn btn-primary" data-save style="flex:2">${ic('check', 18, 2.4)}${isEdit ? 'Save changes' : 'Save entry'}</button></div>
   </div>`);
   const fm = $('#fm', w);
-  const FIELDS = ['shop','person','phone','address','area','location','date','dueDate','billNo','amount','notes','paidAmount','payMode'];
+  const FIELDS = ['shop','person','phone','address','area','location','date','dueDate','billNo','amount','notes','paidAmount','payMode','discount'];
   FIELDS.forEach(k => { if (fm.elements[k]) fm.elements[k].value = f[k] == null ? '' : f[k]; });
   function seg(id, key) { const s = $(id, w); const upd = () => $$('button', s).forEach(b => b.classList.toggle('on', b.dataset.v === f[key])); $$('button', s).forEach(b => b.addEventListener('click', () => { f[key] = b.dataset.v; upd(); })); upd(); }
   seg('#segType', 'type'); seg('#segPay', 'payment');
   const paidVis = () => $('#fPaid', w).classList.toggle('hidden', f.payment !== 'Partial'); paidVis(); $$('#segPay button', w).forEach(b => b.addEventListener('click', paidVis));
+  if (isEdit && paysOf(e).length) { $('#segPay', w).outerHTML = `<div class="help" style="font-size:13.5px;font-weight:700;color:var(--ink2)">${money(receivedOf(e))} received in ${paysOf(e).length} payment${paysOf(e).length === 1 ? '' : 's'}. To add more, open the entry → “Add payment”.</div>`; $('#fPaid', w).classList.add('hidden'); }
   fm.elements.date.addEventListener('change', () => { f.date = fm.elements.date.value; if (!f.dueManual) { f.dueDate = addYearMinusDay(f.date); fm.elements.dueDate.value = f.dueDate; } });
   fm.elements.dueDate.addEventListener('change', () => { f.dueDate = fm.elements.dueDate.value; f.dueManual = true; $('#dueHelp', w).textContent = 'Set manually'; });
   if (isEdit) $('#dueHelp', w).textContent = 'Change if needed';
@@ -676,10 +719,12 @@ function openForm(e, renewFrom, opts) {
     const body = { type: f.type, shop: f.shop, person: f.person, phone: f.phone, address: f.address, area: f.area, location: f.location, date: f.date, dueDate: f.dueDate,
       items: f.items.filter(i => i.type).map(i => ({ type: i.type, capacity: String(i.capacity || ''), qty: +i.qty || 0 })),
       billNo: f.billNo, amount: f.amount ? +f.amount : 0, payment: f.payment, notes: f.notes,
-      paidAmount: f.payment === 'Partial' && f.paidAmount ? +f.paidAmount : 0, payMode: f.payMode || '',
+      paidAmount: f.payment === 'Partial' && f.paidAmount ? +f.paidAmount : 0, payMode: f.payMode || '', discount: f.discount ? +f.discount : 0,
       docs: f.docs.filter(d => d.path).map(d => ({ path: d.path, name: d.name, kind: d.kind, contentType: d.contentType || '', size: d.size || 0 })),
       status: isEdit ? (e.status || 'active') : 'active', updatedAt: now, createdAt: isEdit ? (e.createdAt || now) : now };
     if (isEdit) ['renewedFrom','renewedBy','seedId','stopped'].forEach(k => { if (e[k]) body[k] = e[k]; });
+    if (isEdit && paysOf(e).length) { body.pays = paysOf(e); const r = body.pays.reduce((s, x) => s + (+x.amt || 0), 0); body.paidAmount = r; body.payment = payStatus(netOf(body), r); }
+    else if (body.payment === 'Partial' && netOf(body) > 0 && body.paidAmount >= netOf(body)) body.payment = 'Paid';
     const btn = $('[data-save]', w); btn.disabled = true; btn.style.opacity = .7;
     try {
       if (isEdit) {
@@ -740,9 +785,9 @@ function openSettings() {
 }
 
 function csvText() {
-  const cols = ['Shop','Contact person','Mobile','Area','Address','Service type','Service date','Refill due date','Status','Extinguishers','Total bottles','Bill no','Amount','Payment','Notes','Documents','Received','Balance','Payment mode','Refilling stopped on','Stop reason'];
+  const cols = ['Shop','Contact person','Mobile','Area','Address','Service type','Service date','Refill due date','Status','Extinguishers','Total bottles','Bill no','Amount','Payment','Notes','Documents','Received','Balance','Payment mode','Refilling stopped on','Stop reason','Discount','Final bill'];
   const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const rows = [...entries].sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).map(e => [e.shop, e.person, e.phone, e.area, e.address, e.type, e.date, e.dueDate, STATUS[statusOf(e)][0], (e.items || []).map(i => itemLabel(i) + ' x' + i.qty).join('; '), qtyOf(e), e.billNo, e.amount, e.payment, e.notes, (e.docs || []).map(d => d.name).join('; '), receivedOf(e), balanceOf(e), e.payMode || '', e.stopped ? e.stopped.on : '', e.stopped ? [e.stopped.reason, e.stopped.note].filter(Boolean).join(' - ') : ''].map(q).join(','));
+  const rows = [...entries].sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).map(e => [e.shop, e.person, e.phone, e.area, e.address, e.type, e.date, e.dueDate, STATUS[statusOf(e)][0], (e.items || []).map(i => itemLabel(i) + ' x' + i.qty).join('; '), qtyOf(e), e.billNo, e.amount, e.payment, e.notes, (e.docs || []).map(d => d.name).join('; '), receivedOf(e), balanceOf(e), e.payMode || '', e.stopped ? e.stopped.on : '', e.stopped ? [e.stopped.reason, e.stopped.note].filter(Boolean).join(' - ') : '', +e.discount || 0, netOf(e)].map(q).join(','));
   return '﻿' + cols.map(q).join(',') + '\n' + rows.join('\n');
 }
 async function saveFile(name, text, mime) {
@@ -833,6 +878,6 @@ async function setupNative() {
   }
 }
 
-window.FT = { get sb() { return sb; }, get user() { return user; }, get entries() { return entries; }, get view() { return view; }, $, $$, ic, esc, fmt, pd, iso, today, daysUntil, initials, money, phoneDigits, openLayer, closeLayer, confirmBox, toast, uploadDoc, signedUrl, removeDocs, openDoc, docKind, openExternal, openForm, go, render, plug, saveFile, isNative, REMIND_H, BIZ, EXT_TYPES, openDetail, receivedOf, balanceOf, statusOf, pill, payPill, qtyOf, MONTHS, MONTHS_L };
+window.FT = { get sb() { return sb; }, get user() { return user; }, get entries() { return entries; }, get view() { return view; }, $, $$, ic, esc, fmt, pd, iso, today, daysUntil, initials, money, phoneDigits, openLayer, closeLayer, confirmBox, toast, uploadDoc, signedUrl, removeDocs, openDoc, docKind, openExternal, openForm, go, render, plug, saveFile, isNative, REMIND_H, BIZ, EXT_TYPES, openDetail, receivedOf, balanceOf, netOf, paysOf, statusOf, pill, payPill, qtyOf, MONTHS, MONTHS_L };
 boot();
 })();
