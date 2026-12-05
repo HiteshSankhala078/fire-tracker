@@ -117,6 +117,13 @@ svg{flex-shrink:0}
 .s-upcoming{background:var(--blue-l);color:var(--blue)}
 .s-active{background:var(--green-l);color:var(--green)}
 .s-renewed{background:var(--gray-l);color:var(--gray)}
+.s-stopped{background:#EEF0F3;color:#475467}
+.stopbox{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:#F4F5F7;border:1px solid var(--line);color:var(--ink2);margin-bottom:16px}
+.stopbox b{display:block;font-size:14px;color:var(--ink)}
+.stopbox p{font-size:13px;font-weight:600;margin-top:2px}
+.stoplink{display:flex;align-items:center;gap:8px;width:100%;justify-content:center;padding:12px;margin-top:4px;border:1px dashed var(--line);border-radius:12px;font-size:13px;font-weight:700;color:var(--ink3);background:transparent}
+.stoplink:hover{color:var(--red);border-color:#F4A497}
+.seg.seg3{grid-template-columns:1fr 1fr 1fr}
 
 /* Month tiles */
 .months{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;padding:4px 18px 18px}
@@ -303,6 +310,8 @@ table.it td:last-child,table.it th:last-child{text-align:right}
 .boot{min-height:100vh;display:grid;place-items:center}
 .boot .brand-mark{width:60px;height:60px;border-radius:18px;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(.92);opacity:.8}}
+/* Phones: inputs at 16px so iPhone/Android do not zoom the screen while typing */
+@media (max-width:900px),(pointer:coarse){input,select,textarea{font-size:16px!important}}
 </style>
 </head>
 <body>
@@ -312,6 +321,7 @@ table.it td:last-child,table.it th:last-child{text-align:right}
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="leads.js"></script>
+<script src="payments.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
