@@ -342,6 +342,7 @@ function vHome(c) {
   </div>
   <div class="sec-h"><h3>Channel pramane nafo / nuksaan</h3><span class="muted">Flipkart · Amazon · Website · Offline · Common</span></div>
   <div class="card">${channelTable()}</div>
+  ${lossCard()}
   <div class="grid2" style="margin-top:14px">
     <div class="card pad"><div class="sec-h" style="margin-top:0"><h3>Mahina pramane (cash)</h3><div class="legend"><span><i style="background:#12B76A"></i>Vechan</span><span><i style="background:var(--brand)"></i>Kharcho</span></div></div>
       <div class="trend">${months.map(m => { const v = x.mon[m], sp = v.purchase + v.opex + v.ads; return `<div class="col"><div class="bars"><i class="inc" style="height:${v.sales / mx * 100}%" title="${inr0(v.sales)}"></i><i style="height:${Math.max(0, sp) / mx * 100}%" title="${inr0(sp)}"></i></div><span>${MON[+m.slice(5) - 1]}</span></div>`; }).join('') || '<div class="empty">Haju data nathi</div>'}</div>
@@ -350,7 +351,41 @@ function vHome(c) {
       ${Object.values(x.sku).filter(s => s.orders).sort((a, b) => b.profit - a.profit).slice(0, 3).concat(Object.values(x.sku).filter(s => s.orders).sort((a, b) => a.profit - b.profit).slice(0, 3)).filter((v, i, a) => a.indexOf(v) === i).map(s => `<div class="pnl-row"><span>${esc(s.sku)} <small class="muted">${s.orders} order · return ${s.retPct}%</small></span><b class="${s.profit < 0 ? 'b red' : 'b green'}">${inr0(s.profit)}</b></div>`).join('') || '<div class="empty">Haju order nathi</div>'}
     </div>
   </div>`;
+  bindDrill(c);
 }
+/* ---------- nafo / nuksaan kya thi aavyu (drill-down) ---------- */
+function lossGroups() {
+  const d = S.d, x = C, G = [];
+  const add = (key, label, sign, rows, e) => { const amount = r2(sign * rows.reduce((a, r) => a + num(r.amount), 0)); if (rows.length) G.push({ key, label, sign, amount, rows, e }); };
+  add('sales', 'Vechan (bank ma aavela)', 1, d.bank.filter(b => b.category === 'Sales Revenue' && b.txnType !== 'Debit').map(b => ({ date: b.date, text: (b.channel || bankCh(b)) + ' · ' + (b.description || '').slice(0, 50), amount: b.amount })), '💰');
+  add('purchase', 'Maal kharidi (stock mate)', -1, d.expenses.filter(e => e.category === COGS && !e.auto).map(e => ({ date: e.date, text: (e.note || '') + (e.paidBy && e.paidBy !== 'Business' ? ' · ' + e.paidBy : ''), amount: e.amount })), '🛍️');
+  add('stock', 'Haju bachelo stock (maal pado che, nuksaan nathi)', 1, Object.entries(x.q).filter(([sku, n]) => n > 0 && cost(sku)).map(([sku, n]) => ({ date: '', text: sku + ' · ' + n + ' nang × ' + inr(cost(sku)), amount: r2(n * cost(sku)) })), '📦');
+  Object.keys(x.opexBy).sort((a, b) => x.opexBy[b] - x.opexBy[a]).forEach(cat => add('cat:' + cat, cat, -1, d.expenses.filter(e => e.category === cat).map(e => ({ date: e.date, text: (e.note || '') + (e.channel && e.channel !== 'Common' ? ' · ' + e.channel : '') + (e.paidBy && e.paidBy !== 'Business' ? ' · ' + e.paidBy : ''), amount: e.amount })), '💸'));
+  add('ads', 'Ads', -1, d.ads.map(a => ({ date: a.date, text: a.channel + (a.campaign ? ' · ' + a.campaign : ''), amount: a.amount })), '📣');
+  return G;
+}
+function drill(key) {
+  const g = lossGroups().find(x => x.key === key); if (!g) return;
+  const rows = [...g.rows].sort((a, b) => Math.abs(num(b.amount)) - Math.abs(num(a.amount)));
+  sheet(g.e + ' ' + g.label + ' · ' + inr0(Math.abs(g.amount)), `<p class="hint" style="margin:0 0 10px">${rows.length} entry · mota thi nana kram ma. ${g.sign > 0 ? 'Aa nafa ma umeray che.' : 'Aa nafa mathi ochhu thay che.'}</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarikh</th><th class="l">Vigat</th><th>Amount</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="l">${fmtDate(r.date)}</td><td class="l wrap">${esc(String(r.text || '').replace(/^\s*·\s*/, '') || '—')}</td><td class="${num(r.amount) < 0 ? 'pos' : ''}">${inr(r.amount)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="2">Kul</td><td>${inr(rows.reduce((a, r) => a + num(r.amount), 0))}</td></tr></tfoot></table></div>`);
+}
+function lossCard() {
+  const G = lossGroups(), x = C, mx = Math.max(1, ...G.map(g => Math.abs(g.amount)));
+  const big = S.d.expenses.filter(e => !e.auto && num(e.amount) > 0).map(e => ({ date: e.date, text: e.note || e.category, cat: e.category, amount: num(e.amount) })).concat(S.d.ads.map(a => ({ date: a.date, text: a.channel, cat: 'Ads', amount: num(a.amount) }))).sort((a, b) => b.amount - a.amount).slice(0, 10);
+  return `<div class="grid2" style="margin-top:14px">
+    <div class="card pad"><div class="sec-h" style="margin-top:0"><h3>${x.net < 0 ? '📉 ' + inr0(-x.net) + ' nuksaan kya thi aavyu?' : '📈 ' + inr0(x.net) + ' nafo kya thi aavyo?'}</h3></div>
+      <p class="hint" style="margin:-4px 0 8px">Line par click karo etle tena badha entries dekhashe.</p>
+      ${G.map(g => `<div class="bar-row" style="grid-template-columns:minmax(140px,46%) 1fr 96px" data-drill="${esc(g.key)}"><span class="bar-l" style="white-space:normal">${g.e} ${esc(g.label)}</span><span class="bar"><i style="width:${Math.abs(g.amount) / mx * 100}%;background:${g.amount < 0 ? 'var(--red)' : '#12B76A'}"></i></span><span class="bar-v" style="color:${g.amount < 0 ? 'var(--red)' : 'var(--green)'}">${g.amount > 0 ? '+' : ''}${inr0(g.amount)}<small>${g.rows.length} entry</small></span></div>`).join('')}
+      <div class="pnl-row b" style="margin-top:6px"><span>= Net ${x.net < 0 ? 'nuksaan' : 'nafo'}</span><span class="${x.net < 0 ? 'b red' : 'b green'}">${inr0(x.net)}</span></div>
+    </div>
+    <div class="card pad"><div class="sec-h" style="margin-top:0"><h3>💸 Sauthi mota 10 kharcha</h3></div>
+      ${big.map(b => `<div class="pnl-row"><span>${esc(String(b.text).slice(0, 60))}<br><small class="muted">${fmtDate(b.date)} · ${esc(b.cat)}</small></span><b>${inr0(b.amount)}</b></div>`).join('')}
+    </div></div>`;
+}
+function bindDrill(c) { $$('[data-drill]', c).forEach(el => el.onclick = () => drill(el.dataset.drill)); }
 function channelTable() {
   const x = C, tot = { revenue: 0, cogs: 0, opex: 0, ads: 0, net: 0 };
   CH.forEach(c => Object.keys(tot).forEach(k => tot[k] += x.ch[c][k]));
@@ -522,21 +557,22 @@ function vReports(c) {
   } else {
     const share = PARTNERS.map(p => { const cap = x.inv[p].in - x.inv[p].out; return [p, x.capital ? cap / x.capital : 0]; });
     body = `<div class="card pad" style="max-width:640px">
-      <div class="pnl-row b"><span>Vechan (bank ma aavela)</span><span>${inr(x.revenue)}</span></div>
-      <div class="pnl-row sub"><span>Maal kharidi</span><span>${inr(x.purchases)}</span></div>
-      <div class="pnl-row sub"><span>− Bachelo stock (atyare ni kimmat)</span><span>${inr(-x.sv)}</span></div>
+      <div class="pnl-row b click" data-drill="sales" style="cursor:pointer"><span>Vechan (bank ma aavela) ›</span><span>${inr(x.revenue)}</span></div>
+      <div class="pnl-row sub" data-drill="purchase" style="cursor:pointer"><span>Maal kharidi ›</span><span>${inr(x.purchases)}</span></div>
+      <div class="pnl-row sub" data-drill="stock" style="cursor:pointer"><span>− Bachelo stock (atyare ni kimmat) ›</span><span>${inr(-x.sv)}</span></div>
       <div class="pnl-row"><span>Vechela maal no cost (COGS)</span><span>${inr(-x.cogs)}</span></div>
       <div class="pnl-row b"><span>Gross nafo</span><span class="${x.revenue - x.cogs < 0 ? 'b red' : 'b green'}">${inr(x.revenue - x.cogs)}</span></div>
-      ${Object.entries(x.opexBy).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="pnl-row sub"><span>${esc(k)}</span><span>${inr(-v)}</span></div>`).join('')}
+      ${Object.entries(x.opexBy).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="pnl-row sub" data-drill="cat:${esc(k)}" style="cursor:pointer"><span>${esc(k)} ›</span><span>${inr(-v)}</span></div>`).join('')}
       <div class="pnl-row"><span>Kul kharcha</span><span>${inr(-x.opex)}</span></div>
-      <div class="pnl-row"><span>Ads</span><span>${inr(-x.ads)}</span></div>
+      <div class="pnl-row" data-drill="ads" style="cursor:pointer"><span>Ads ›</span><span>${inr(-x.ads)}</span></div>
       <div class="pnl-row b" style="font-size:17px"><span>Net ${x.net < 0 ? 'nuksaan' : 'nafo'}</span><span class="${x.net < 0 ? 'b red' : 'b green'}">${inr(x.net)}</span></div>
       <div class="sec-h"><h3>Partner bhaag (moodi pramane)</h3></div>
       ${share.map(([p, s]) => `<div class="pnl-row"><span>${p} · ${Math.round(s * 1000) / 10}%</span><span class="${x.net < 0 ? 'b red' : 'b green'}">${inr(x.net * s)}</span></div>`).join('')}
-      <div class="tip">Hisab ni chakasani: Moodi ${inr0(x.capital)} − (Bank ${inr0(x.bankBal)} + Stock ${inr0(x.sv)}) = ${inr0(x.capital - x.bankBal - x.sv)}. Aa net nuksaan jetlu j hovu joiae (nana non-sales credit jetlo farak chale).</div></div>`;
+      <div class="tip">Hisab ni chakasani: Moodi ${inr0(x.capital)} − (Bank ${inr0(x.bankBal)} + Stock ${inr0(x.sv)}) = ${inr0(x.capital - x.bankBal - x.sv)}. Aa net nuksaan jetlu j hovu joiae (nana non-sales credit jetlo farak chale).</div></div>` + lossCard();
   }
   c.innerHTML = tb.html + `<div class="acts no-print" style="margin-bottom:12px"><button class="btn btn-ghost btn-sm" data-print>🖨️ Print / PDF</button><button class="btn btn-ghost btn-sm" data-csv>⬇ Excel (CSV)</button></div>` + body;
   bindTabs(c, 'reports');
+  bindDrill(c);
   $('[data-print]', c).onclick = () => window.print();
   $('[data-csv]', c).onclick = () => exportCSV();
 }
