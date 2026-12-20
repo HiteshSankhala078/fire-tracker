@@ -87,3 +87,15 @@ App ma login karya pachhi dashboard par **"Import 5 certificates"** dabavo. Tama
 | `.github/workflows/build.yml` | Website publish + Android APK build |
 | `capacitor.config.json`, `package.json` | Android app settings |
 | `assets/`, `ci/` | App icon, notification icon, APK signing key |
+
+---
+
+## 📦 Everbuz Business (`/everbuz/`)
+
+Sanjay & Hitesh na Everbuz business no hisab: Flipkart / Amazon / Website / Offline, bank, kharcha, ads, partner moodi, stock register, return tracker, SKU nafo ane mahina pramane report.
+
+- Link: **`https://<username>.github.io/fire-tracker/everbuz/`** (Fire Tracker valu j login)
+- Pehli vaar: Supabase → SQL Editor ma `supabase/everbuz.sql` chalavo (ek j vaar).
+- Data: Supabase table `everbuz_state` (aakho business 1 row ma) + roj no backup `everbuz_backups`.
+- Juno Firebase dashboard (everbuz.web.app) pan chalu rahe che: Settings ma Firebase web API key nakho to tya thi data lavi shakay ane ahiya ni entries tya pan jay.
+- Sanjay ne login aapvu hoy to: Supabase → Authentication → Users → Add user.

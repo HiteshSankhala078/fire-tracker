@@ -1,0 +1,16 @@
+{
+  "name": "Everbuz Business · Hisab",
+  "short_name": "Everbuz",
+  "description": "Everbuz business no hisab: Flipkart, Amazon, Website, Offline, stock, partners",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F6F8",
+  "theme_color": "#F5F6F8",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
